@@ -1,0 +1,1 @@
+export const day5input = `[1->9] [*6] [6] [*9] [oct] [3] [bksp] [0->9] [/2]`;
