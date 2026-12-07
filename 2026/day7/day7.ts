@@ -1,5 +1,6 @@
 import { day7input } from "./day7input";
 import { Coord } from "../../utils/Coord";
+import { init } from "z3-solver";
 
 const smallRawInput = `A is at 10606,13707
 B is +17,-161 from A
@@ -30,20 +31,12 @@ type LocationInstructionBetween = {
   location: string;
 };
 
-type LocationInstructionOver = {
-  type: "over";
-  location: string;
-  over: string;
-  from2: string;
-};
-
 type LocationInstruction =
   | LocationInstructionAt
   | LocationInstructionShift
-  | LocationInstructionBetween
-  | LocationInstructionOver;
+  | LocationInstructionBetween;
 
-const parse = (rawInput: string): Record<string, LocationInstruction> => {
+const parse = (rawInput: string): LocationInstruction[] => {
   const parseInstruction = (line: string): LocationInstruction => {
     const atMatch = line.match(/^(\w+) is at (\d+),(\d+)$/);
     if (atMatch) {
@@ -77,58 +70,18 @@ const parse = (rawInput: string): Record<string, LocationInstruction> => {
     };
   };
 
-  const locationInstructions = rawInput.split("\n").map(parseInstruction);
+  return rawInput.split("\n").map(parseInstruction);
+};
 
-  const locationsWithInstructions = new Set(
-    locationInstructions.map(({ location }) => location),
-  );
-
-  const locationInstructionsWithOver = locationInstructions.reduce(
-    (
-      acc: LocationInstruction[],
-      locationInstruction,
-    ): LocationInstruction[] => {
-      if (locationInstruction.type !== "between") {
-        return [...acc, locationInstruction];
-      }
-      if (
-        locationsWithInstructions.has(locationInstruction.from1) &&
-        locationsWithInstructions.has(locationInstruction.from2)
-      ) {
-        acc.push(locationInstruction);
-        return acc;
-      }
-      if (!locationsWithInstructions.has(locationInstruction.from1)) {
-        acc.push({
-          type: "over",
-          location: locationInstruction.from1,
-          over: locationInstruction.location,
-          from2: locationInstruction.from2,
-        });
-      }
-      if (!locationsWithInstructions.has(locationInstruction.from2)) {
-        acc.push({
-          type: "over",
-          location: locationInstruction.from2,
-          over: locationInstruction.location,
-          from2: locationInstruction.from1,
-        });
-      }
-      return acc;
-    },
-    [] as LocationInstruction[],
-  );
-
-  return locationInstructionsWithOver.reduce((acc, val) => {
+const day7p1 = (rawInput: string, lookingFor: string = "SHOVEL") => {
+  const locationInstructions: Record<string, LocationInstruction> = parse(
+    rawInput,
+  ).reduce((acc, val) => {
     return {
       ...acc,
       [val.location]: val,
     };
   }, {});
-};
-
-const day7p1 = (rawInput: string, lookingFor: string = "SHOVEL") => {
-  const locationInstructions = parse(rawInput);
 
   const find = (location: string): Coord => {
     const locationInstruction = locationInstructions[location];
@@ -161,64 +114,68 @@ const day7p1 = (rawInput: string, lookingFor: string = "SHOVEL") => {
 console.log(day7p1(smallRawInput));
 console.log(day7p1(day7input));
 
-const day7p2 = (rawInput: string) => {
+const day7p2 = async (rawInput: string) => {
   const locationInstructions = parse(rawInput);
-  // for (const [location, locationInstruction] of Object.entries(
-  //   locationInstructions,
-  // )) {
-  // }
-
-  const memo = (findFn: (location: string) => Coord) => {
-    return (location: string) => {
-      if (locationInstructions[location].type === "at") {
-        return locationInstructions[location].coord;
-      }
-      const coord = findFn(location);
-      locationInstructions[location] = {
-        type: "at",
-        location,
-        coord,
-      };
-      return coord;
-    };
-  };
-
-  const find = (location: string): Coord => {
-    const locationInstruction = locationInstructions[location];
-    if (!locationInstruction) {
-      throw Error(`No location instruction found for ${location}`);
-    }
+  const { Context } = await init();
+  const { Solver, Int, Real } = Context("main");
+  const solver = new Solver();
+  for (const locationInstruction of locationInstructions) {
+    const { location } = locationInstruction;
     switch (locationInstruction.type) {
       case "at": {
-        return locationInstruction.coord;
+        const [x, y] = locationInstruction.coord;
+        solver.add(Real.const(`${location}_x`).eq(x));
+        solver.add(Real.const(`${location}_y`).eq(y));
+        break;
       }
       case "shift": {
-        const [fromX, fromY] = find(locationInstruction.from);
-        const [shiftX, shiftY] = locationInstruction.shift;
-        return [fromX + shiftX, fromY + shiftY];
+        const {
+          shift: [shiftX, shiftY],
+          from,
+        } = locationInstruction;
+        solver.add(
+          Real.const(`${location}_x`).eq(Real.const(`${from}_x`).add(shiftX)),
+        );
+        solver.add(
+          Real.const(`${location}_y`).eq(Real.const(`${from}_y`).add(shiftY)),
+        );
+        break;
       }
       case "between": {
         const { from1, from2 } = locationInstruction;
-        const [x1, y1] = find(from1);
-        const [x2, y2] = find(from2);
-        return [(x1 + x2) / 2, (y1 + y2) / 2];
+        solver.add(
+          Real.const(`${location}_x`).eq(
+            Real.const(`${from1}_x`)
+              .add(Real.const(`${from2}_x`))
+              .div(2),
+          ),
+        );
+        solver.add(
+          Real.const(`${location}_y`).eq(
+            Real.const(`${from1}_y`)
+              .add(Real.const(`${from2}_y`))
+              .div(2),
+          ),
+        );
+        break;
       }
-      case "over": {
-        const { over, from2 } = locationInstruction;
-        const [overX, overY] = find(over);
-        // overX = (x1 + x2) / 2;
-        // 2 * overX - x2 = x1
-        const [x2, y2] = find(from2);
-        return [2 * overX - x2, 2 * overY - y2];
-      }
-      default: {
-        throw Error("what default");
-      }
+      default:
+        break;
     }
-  };
-  return find("WFFG");
-  // return day7p1(rawInput, "QNCRK");
+  }
+  const sat = await solver.check();
+  if (sat !== "sat") {
+    throw Error("unsolvable :shrug:");
+  }
+
+  return (
+    await Promise.all([
+      solver.model().eval(Real.const(`X_x`)).toString(),
+      solver.model().eval(Real.const(`X_y`)).toString(),
+    ])
+  ).map(Number);
 };
 
-// console.log(day7p2(smallRawInput));
-console.log(day7p2(day7input));
+day7p2(day7input).then((result) => {
+  console.log(result);
+});
