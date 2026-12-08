@@ -1,0 +1,3 @@
+export const day8input = `Seed: snfmqphd
+Password start: 1679
+Password length: 16`;
