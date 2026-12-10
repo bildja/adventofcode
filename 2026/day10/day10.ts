@@ -124,33 +124,42 @@ console.log(day10p1(day10input));
 const day10p2 = (rawInput: string) => {
   const regions = parse(rawInput);
   let total = 1;
-  const moveRobots = (region: Region) => {
+
+  const moveRobots = (region: Region): [number, string] => {
     const robots = findRobots(region);
     for (const [ri, rj] of robots) {
       region[ri][rj] = ".";
     }
     let min = Infinity;
+    let minInstructions = "";
     const visited: Set<string> = new Set();
-    const queue: { curCoords: Coord[]; curCount: number }[] = [
-      { curCoords: robots, curCount: 0 },
-    ];
+    const queue: {
+      curCoords: Coord[];
+      curCount: number;
+      curInstructions: string[];
+    }[] = [{ curCoords: robots, curCount: 0, curInstructions: [] }];
     while (queue.length > 0) {
-      const { curCount, curCoords } = queue.shift()!;
+      const { curCount, curCoords, curInstructions } = queue.shift()!;
       const ck = curCoords.map(coordKey).join("-");
       if (visited.has(ck)) {
         continue;
       }
       visited.add(ck);
       if (curCoords.every(([ri, rj]) => region[ri][rj] === "S")) {
-        min = Math.min(min, curCount);
+        // min = Math.min(min, curCount);
+        if (curCount < min) {
+          min = curCount;
+          minInstructions = curInstructions.join("");
+        }
         continue;
       }
       type MoveFn = (coord: Coord) => Coord;
-      const instructions: MoveFn[] = [
-        ([ri, rj]: Coord) => [ri, rj - 1],
-        ([ri, rj]: Coord) => [ri, rj + 1],
-        ([ri, rj]: Coord) => [ri - 1, rj],
-        ([ri, rj]: Coord) => [ri + 1, rj],
+      type Instruction = [string, MoveFn];
+      const instructions: Instruction[] = [
+        ["L", ([ri, rj]: Coord) => [ri, rj - 1]],
+        ["R", ([ri, rj]: Coord) => [ri, rj + 1]],
+        ["U", ([ri, rj]: Coord) => [ri - 1, rj]],
+        ["D", ([ri, rj]: Coord) => [ri + 1, rj]],
       ];
       const isPossibleMoveFor = ([ri, rj]: Coord, move: MoveFn) => {
         const [mi, mj] = move([ri, rj]);
@@ -162,26 +171,30 @@ const day10p2 = (rawInput: string) => {
         }
         return region[mi][mj] === "." || region[mi][mj] === "S";
       };
-      const possibleInstructions = instructions.filter((move) =>
+      const possibleInstructions = instructions.filter(([, move]) =>
         curCoords.some((robot) => isPossibleMoveFor(robot, move)),
       );
 
-      for (const move of possibleInstructions) {
+      for (const [name, move] of possibleInstructions) {
         const newCoords = curCoords.map((robot) =>
           isPossibleMoveFor(robot, move) ? move(robot) : robot,
         );
         queue.push({
           curCoords: newCoords,
           curCount: curCount + 1,
+          curInstructions: [...curInstructions, name],
         });
       }
     }
-    return min;
+    return [min, minInstructions];
   };
 
   for (const region of regions) {
-    const sum = moveRobots(region);
+    const [sum, minInstructions] = moveRobots(region);
     console.log("sum", sum);
+    console.log("minInstructions", minInstructions);
+    // "RRRLDLLDDDDRRDDRRRRUULLLUURRRRDDDD";
+    // "DDDDRDDRRRRUULLUUUUUURRDDRRRRDDDD";
     total *= sum;
   }
   return total;
