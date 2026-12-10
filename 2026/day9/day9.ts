@@ -1,5 +1,5 @@
 import { day9input } from "./day9input";
-import { Coord, coordKey, fromCoordKey } from "../../utils/Coord";
+import { Coord, CoordKey, coordKey, fromCoordKey } from "../../utils/Coord";
 
 const smallRawInput = `..........
 .|.F..|...
@@ -15,6 +15,11 @@ L...#...-.
 type Trace = "-" | "|" | "F" | "L" | "J" | "7";
 type Tile = "." | "#" | Trace;
 const TRACES: Trace[] = ["-", "|", "L", "J", "7", "F"] as const;
+
+const isTileTrace = (tile: Tile): tile is Trace => {
+  // @ts-ignore
+  return TRACES.includes(tile);
+};
 
 const parse = (rawInput: string): Tile[][] =>
   rawInput.split("\n").map((line) => line.split("") as Tile[]);
@@ -323,10 +328,10 @@ const deduceTilesMap = (tilesMap: Tile[][]) => {
   }
 };
 
-const day9p1 = (rawInput: string) => {
-  const printify = (tilesMap: Tile[][]): string =>
-    tilesMap.map((row) => row.join("")).join("\n");
+const printify = (tilesMap: Tile[][]): string =>
+  tilesMap.map((row) => row.join("")).join("\n");
 
+const day9p1 = (rawInput: string) => {
   const tilesMap = parse(rawInput);
   deduceTilesMap(tilesMap);
   // console.log("iterations", iters);
@@ -337,3 +342,270 @@ const day9p1 = (rawInput: string) => {
 
 console.log(day9p1(smallRawInput));
 console.log(day9p1(day9input));
+
+const cloneTilesMap = (tilesMap: Tile[][]): Tile[][] =>
+  tilesMap.map((row) => [...row]);
+
+const updateTilesMap = (tilesMap: Tile[][], [i, j]: Coord, tile: Tile) => {
+  return tilesMap.map((row, ii) =>
+    ii !== i ? row : row.map((val, jj) => (jj === j ? tile : val)),
+  );
+};
+
+const getNeighboursInPath = (tilesMap: Tile[][], [i, j]: Coord): Coord[] => {
+  const _getNeighbours = (): Coord[] => {
+    switch (tilesMap[i][j]) {
+      case "-": {
+        return [
+          [i, j - 1],
+          [i, j + 1],
+        ];
+      }
+      case "|": {
+        return [
+          [i - 1, j],
+          [i + 1, j],
+        ];
+      }
+      case "F": {
+        return [
+          [i, j + 1],
+          [i + 1, j],
+        ];
+      }
+      case "L": {
+        return [
+          [i - 1, j],
+          [i, j + 1],
+        ];
+      }
+      case "7": {
+        return [
+          [i, j - 1],
+          [i + 1, j],
+        ];
+      }
+      case "J": {
+        return [
+          [i - 1, j],
+          [i, j - 1],
+        ];
+      }
+      default: {
+        throw Error(`this is only for traces! Got ${tilesMap[i][j]} instead`);
+      }
+    }
+  };
+  return _getNeighbours();
+};
+
+const getPossibleValuesForDot = (tilesMap: Tile[][], [i, j]: Coord) => {
+  const curTile = tilesMap[i][j];
+  const n = tilesMap.length;
+  const m = tilesMap[0].length;
+  if (curTile !== ".") {
+    throw Error("This is for dots only!");
+  }
+  const allNeighboursMap: {
+    left: Coord;
+    right: Coord;
+    top: Coord;
+    bottom: Coord;
+  } = {
+    left: [i, j - 1],
+    right: [i, j + 1],
+    top: [i - 1, j],
+    bottom: [i + 1, j],
+  };
+  type PossibleValues = {
+    left: Tile[];
+    right: Tile[];
+    top: Tile[];
+    bottom: Tile[];
+  };
+  const possibleValuesMap: Record<
+    Trace,
+    {
+      possibleValues: PossibleValues;
+      bordersPredicate: (coord: Coord) => boolean;
+    }
+  > = {
+    "-": {
+      possibleValues: {
+        left: ["-", "F", "L"],
+        right: ["-", "J", "7"],
+        top: ["-", "J", "L", "#"],
+        bottom: ["-", "F", "7", "#"],
+      },
+      bordersPredicate: ([, j]) => j > 0 && j < m - 1,
+    },
+    "|": {
+      bordersPredicate: ([i]) => i > 0 && i < n - 1,
+      possibleValues: {
+        left: ["|", "J", "7", "#"],
+        right: ["|", "L", "F", "#"],
+        top: ["|", "7", "F"],
+        bottom: ["|", "L", "J"],
+      },
+    },
+    F: {
+      bordersPredicate: ([i, j]) => i < n - 1 && j < m - 1,
+      possibleValues: {
+        left: ["|", "7", "J", "#"],
+        right: ["-", "7", "J"],
+        top: ["-", "L", "J", "#"],
+        bottom: ["|", "J", "L"],
+      },
+    },
+    J: {
+      bordersPredicate: ([i, j]) => i > 0 && j > 0,
+      possibleValues: {
+        left: ["-", "F", "L"],
+        right: ["|", "F", "L", "#"],
+        top: ["|", "F", "7"],
+        bottom: ["-", "F", "7", "#"],
+      },
+    },
+    L: {
+      bordersPredicate: ([i, j]) => i > 0 && j < m - 1,
+      possibleValues: {
+        left: ["|", "7", "J", "#"],
+        right: ["-", "7", "J"],
+        top: ["|", "7", "F"],
+        bottom: ["-", "7", "F", "#"],
+      },
+    },
+    "7": {
+      bordersPredicate: ([i, j]) => i < n - 1 && j > 0,
+      possibleValues: {
+        left: ["-", "L", "F"],
+        right: ["|", "L", "F", "#"],
+        top: ["-", "L", "J", "#"],
+        bottom: ["|", "J", "L"],
+      },
+    },
+  };
+  return TRACES.filter((trace) => {
+    const possibleValuesMapElement = possibleValuesMap[trace];
+    if (!possibleValuesMapElement.bordersPredicate([i, j])) {
+      return false;
+    }
+    return (["left", "right", "bottom", "top"] as const)
+      .filter((side) => {
+        const [si, sj] = allNeighboursMap[side];
+        return si >= 0 && si < n && sj >= 0 && sj < m;
+      })
+      .every((side) => {
+        const [si, sj] = allNeighboursMap[side];
+        return [...possibleValuesMapElement.possibleValues[side], "."].includes(
+          tilesMap[si][sj],
+        );
+      });
+  });
+};
+
+const deduceLoopTiles = (tilesMap: Tile[][]) => {
+  const obstaclesCount = tilesMap
+    .map((row) => row.filter((tile) => tile === "#").length)
+    .reduce((acc, val) => acc + val, 0);
+  const queue: {
+    curTilesMap: Tile[][];
+    curVisited: Set<string>;
+    curCoord: Coord;
+  }[] = [
+    {
+      // curTilesMap: cloneTilesMap(tilesMap),
+      curTilesMap: tilesMap,
+      curVisited: new Set(),
+      curCoord: [0, 0],
+    },
+  ];
+
+  const n = tilesMap.length;
+  const m = tilesMap[0].length;
+  const totalTilesNumber = n * m - obstaclesCount;
+  const cache: Set<string> = new Set();
+  while (queue.length > 0) {
+    const { curTilesMap, curVisited, curCoord } = queue.pop()!;
+    const [i, j] = curCoord;
+    const curTile = curTilesMap[i][j];
+    const curCoordKey = `${coordKey(curCoord)}`;
+    if (curVisited.has(curCoordKey)) {
+      continue;
+    }
+    const newVisited = new Set(curVisited);
+    // const cacheKey = `${curTile}::${curCoordKey}`;
+    // if (cache.has(cacheKey)) {
+    //   continue;
+    // }
+    // cache.add(cacheKey);
+    newVisited.add(curCoordKey);
+    if (newVisited.size === totalTilesNumber) {
+      for (let ii = 0; ii < n; ii++) {
+        for (let jj = 0; jj < m; jj++) {
+          tilesMap[ii][jj] = curTilesMap[ii][jj];
+        }
+      }
+      return;
+    }
+
+    if (isTileTrace(curTile)) {
+      const neighbours = getNeighboursInPath(curTilesMap, curCoord).filter(
+        (coord) => !newVisited.has(coordKey(coord)),
+      );
+      for (const neighbour of neighbours) {
+        queue.push({
+          curTilesMap: curTilesMap,
+          curVisited: newVisited,
+          curCoord: neighbour,
+        });
+      }
+      continue;
+    }
+    if (curTile === ".") {
+      const possibleValues = getPossibleValuesForDot(curTilesMap, curCoord);
+      for (const possibleValue of possibleValues) {
+        // const newTilesMap = cloneTilesMap(curTilesMap);
+        // newTilesMap[i][j] = possibleValue;
+        const newTilesMap = updateTilesMap(curTilesMap, [i, j], possibleValue);
+        newVisited.delete(curCoordKey);
+        queue.push({
+          curTilesMap: newTilesMap,
+          curVisited: newVisited,
+          curCoord,
+        });
+        // const neighbours = getNeighboursInPath(newTilesMap, curCoord).filter(
+        //   (coord) => !newVisited.has(coordKey(coord)),
+        // );
+        // for (const neighbour of neighbours) {
+        //   queue.push({
+        //     curTilesMap: newTilesMap,
+        //     curVisited: newVisited,
+        //     curCoord: neighbour,
+        //   });
+        // }
+      }
+    }
+  }
+  console.log("totalTilesNumber", totalTilesNumber);
+  console.log("queue was drained");
+};
+
+const day9p2 = (rawInput: string) => {
+  const tilesMap = parse(rawInput);
+  deduceTilesMap(tilesMap);
+  deduceLoopTiles(tilesMap);
+  console.log(printify(tilesMap));
+  return printPrice(tilesMap);
+};
+
+const smallerRawInput = `F-7#F7
+L.....
+F..JF.
+L..7..
+F.....
+L-J#LJ`;
+
+console.log(day9p2(smallerRawInput));
+console.log(day9p2(smallRawInput));
+console.log(day9p2(day9input));
