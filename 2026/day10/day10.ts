@@ -166,9 +166,9 @@ const day10p2 = (rawInput: string) => {
         if (!fitsTheMatr([mi, mj], region)) {
           return false;
         }
-        if (ck.includes(coordKey([mi, mj]))) {
-          return false;
-        }
+        // if (ck.includes(coordKey([mi, mj]))) {
+        //   return false;
+        // }
         return region[mi][mj] === "." || region[mi][mj] === "S";
       };
       const possibleInstructions = instructions.filter(([, move]) =>
